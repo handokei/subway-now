@@ -650,6 +650,16 @@ describe('DebugModal', () => {
       shareSpy.mockRestore();
     });
 
+    it('Share.share가 reject해도 던지지 않는다 (공유 시트 취소 등)', async () => {
+      const shareSpy = jest.spyOn(Share, 'share').mockRejectedValue(new Error('cancelled'));
+      mockUseSilentPushDiagnostics.mockReturnValue(silentWith('0123456789abcdef0123456789abcdef'));
+      renderWithTheme(<DebugModal onClose={jest.fn()} />);
+      fireEvent.press(screen.getByTestId('debug-apns-token-row'));
+      await waitFor(() => expect(shareSpy).toHaveBeenCalledTimes(1));
+      await Promise.resolve();
+      shareSpy.mockRestore();
+    });
+
     it('토큰이 null이면 탭해도 Share 호출 없음', () => {
       const shareSpy = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
       mockUseSilentPushDiagnostics.mockReturnValue(silentWith(null));
