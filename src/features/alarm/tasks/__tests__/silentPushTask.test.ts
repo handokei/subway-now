@@ -3695,6 +3695,7 @@ describe('silentPushTask', () => {
           body: 'B',
           remaining: 3,
           overlay: { nextStation: '뚝섬', nextLine: '2', targetKind: 'transfer', originStation: '성수', band: 3 },
+          isForeground: true,
         });
       });
 

@@ -8,6 +8,7 @@ import {
 } from '../../../shared/constants/storageKeys';
 import type { SleepAlarmConfig } from '../../../shared/constants/sleepAlarm';
 import { normalizeSleepAlarmConfig } from '../../../shared/utils/sleepAlarmCells';
+import { requestAlarmKitAuthorization } from '../../../shared/infra/alarmKit/alarmKit';
 import { getSentryOptIn, setSentryOptIn } from '../../../shared/infra/monitoring/sentryInit';
 
 /**
@@ -60,6 +61,8 @@ export const useSettingsStore = create<SettingsState>((set) => ({
   setSleepMode: async (enabled: boolean) => {
     set({ sleepMode: enabled });
     await AsyncStorage.setItem(SLEEP_MODE_KEY, JSON.stringify(enabled));
+    // #3379 — iOS 26 AlarmKit 권한은 BG에서 프롬프트가 불가라 취침 ON(FG 사용자 조작) 시점에 요청한다. fire-and-forget.
+    if (enabled) void requestAlarmKitAuthorization().catch(() => undefined);
   },
 
   loadSleepMode: async () => {

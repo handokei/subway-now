@@ -58,6 +58,9 @@ module.exports = {
         // 정지 상태에서의 잘못된 알람 발사를 차단.
         NSMotionUsageDescription:
           '정지 상태에서 잘못된 알람이 울리지 않도록 움직임 감지를 사용합니다.',
+        // #3379 — iOS 26 AlarmKit 알람 권한 사용 설명. 취침 모드에서 내릴 역이 가까워지면 잠금화면 전체 알람을 울린다.
+        NSAlarmKitUsageDescription:
+          '취침 모드에서 내릴 역이 가까워지면 알람을 울리기 위해 사용합니다.',
         // #913 (F2) — NEHotspotNetwork.fetchCurrent로 현재 wifi SSID를 조회해 지하철 SSID
         // 패턴 매칭(`lookupStationBySsid`)으로 지하에서 현재 역을 100% 확정한다.
         // 별도 entitlement(`HotspotConfiguration`) 대신 기존 WhileInUse Location 권한을 재사용.

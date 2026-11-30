@@ -142,6 +142,7 @@ describe('fireCompanionAlarm', () => {
   it('sleepMode off면 skip (not-sleep-mode)', async () => {
     mockStorage({ [SLEEP_MODE_KEY]: JSON.stringify(false) });
     const result = await fireCompanionAlarm({
+      isForeground: true,
       tripToken: 'trip-1',
       station: '강남',
       kind: 'transfer',
@@ -156,6 +157,7 @@ describe('fireCompanionAlarm', () => {
   it('sleepMode 키 부재면 not-sleep-mode로 skip', async () => {
     mockStorage({});
     const result = await fireCompanionAlarm({
+      isForeground: true,
       tripToken: 'trip-1',
       station: '강남',
       kind: 'transfer',
@@ -168,6 +170,7 @@ describe('fireCompanionAlarm', () => {
   it('sleepMode 읽기 실패 시 not-sleep-mode로 보수적 skip', async () => {
     mockedGetItem.mockRejectedValue(new Error('boom'));
     const result = await fireCompanionAlarm({
+      isForeground: true,
       tripToken: 'trip-1',
       station: '강남',
       kind: 'transfer',
@@ -180,13 +183,14 @@ describe('fireCompanionAlarm', () => {
   it('sleepMode on + 최초 수신 → TTS + 진동 발사', async () => {
     mockStorage({ [SLEEP_MODE_KEY]: JSON.stringify(true) });
     const result = await fireCompanionAlarm({
+      isForeground: true,
       tripToken: 'trip-1',
       station: '강남',
       kind: 'transfer',
       title: '알림',
       body: '곧 강남입니다',
     });
-    expect(result).toEqual({ fired: true, bannerPosted: true });
+    expect(result).toEqual({ fired: true, bannerPosted: true, alarmKit: 'foreground-skip' });
     expect(mockedVibrate).toHaveBeenCalledWith(true);
     expect(mockedSpeak).toHaveBeenCalledWith('곧 강남입니다', {
       sleepMode: false,
@@ -206,13 +210,14 @@ describe('fireCompanionAlarm', () => {
       [ALLOW_SPEAKER_KEY]: JSON.stringify(false),
     });
     const result = await fireCompanionAlarm({
+      isForeground: true,
       tripToken: 'trip-2',
       station: '역삼',
       kind: 'transfer',
       title: '알림',
       body: '곧 역삼입니다',
     });
-    expect(result).toEqual({ fired: true, bannerPosted: true });
+    expect(result).toEqual({ fired: true, bannerPosted: true, alarmKit: 'foreground-skip' });
     expect(mockedVibrate).toHaveBeenCalledWith(true);
     expect(mockedSpeak).toHaveBeenCalledWith('곧 역삼입니다', {
       sleepMode: false,
@@ -226,13 +231,14 @@ describe('fireCompanionAlarm', () => {
       [ALLOW_SPEAKER_KEY]: JSON.stringify(true),
     });
     const result = await fireCompanionAlarm({
+      isForeground: true,
       tripToken: 'trip-3',
       station: '선릉',
       kind: 'destination',
       title: '알림',
       body: '곧 선릉입니다',
     });
-    expect(result).toEqual({ fired: true, bannerPosted: true });
+    expect(result).toEqual({ fired: true, bannerPosted: true, alarmKit: 'foreground-skip' });
     expect(mockedSpeak).toHaveBeenCalledWith('곧 선릉입니다', {
       sleepMode: false,
       allowSpeaker: true,
@@ -242,6 +248,7 @@ describe('fireCompanionAlarm', () => {
   it('#2067 리뷰 P1: ALLOW_SPEAKER_KEY 저장값 없음 → true(허용)로 보수적 fallback', async () => {
     mockStorage({ [SLEEP_MODE_KEY]: JSON.stringify(true) });
     await fireCompanionAlarm({
+      isForeground: true,
       tripToken: 'trip-4',
       station: '삼성',
       kind: 'transfer',
@@ -261,6 +268,7 @@ describe('fireCompanionAlarm', () => {
       return null;
     });
     await fireCompanionAlarm({
+      isForeground: true,
       tripToken: 'trip-5',
       station: '종합운동장',
       kind: 'destination',
@@ -282,6 +290,7 @@ describe('fireCompanionAlarm', () => {
     };
     mockStorage(values);
     const result = await fireCompanionAlarm({
+      isForeground: true,
       tripToken: 'trip-1',
       station: '강남',
       kind: 'transfer',
@@ -298,13 +307,14 @@ describe('fireCompanionAlarm', () => {
     mockedSetItem.mockRejectedValue(new Error('write failed'));
     await expect(
       fireCompanionAlarm({
+      isForeground: true,
         tripToken: 'trip-1',
         station: '강남',
         kind: 'destination',
         title: '알림',
         body: '도착했습니다',
       }),
-    ).resolves.toEqual({ fired: true, bannerPosted: true });
+    ).resolves.toEqual({ fired: true, bannerPosted: true, alarmKit: 'foreground-skip' });
   });
 });
 
@@ -319,6 +329,7 @@ describe('__resetAlarmLocalLedgerForTest', () => {
 // #3373 — 취침 알람은 기기가 직접 울린다(배너+소리). 서버 alert가 BG에서 표시 안 된 11/24 실사례 → companion 수신 = 로컬 게시.
 describe('fireCompanionAlarm — 로컬 배너 게시 (#3373)', () => {
   const params = {
+    isForeground: true,
     tripToken: 'trip-1',
     station: '건대입구',
     kind: 'transfer' as const,
@@ -337,7 +348,7 @@ describe('fireCompanionAlarm — 로컬 배너 게시 (#3373)', () => {
 
   it('발사 시 로컬 알림 1건 게시: identifier=station-alarm(FG 소리 판정), sound=alarm.wav, time-sensitive, 즉시(trigger null)', async () => {
     const result = await fireCompanionAlarm(params);
-    expect(result).toEqual({ fired: true, bannerPosted: true });
+    expect(result).toEqual({ fired: true, bannerPosted: true, alarmKit: 'foreground-skip' });
     expect(mockedSchedule).toHaveBeenCalledTimes(1);
     expect(mockedSchedule).toHaveBeenCalledWith({
       identifier: 'station-alarm',
@@ -414,14 +425,14 @@ describe('fireCompanionAlarm — 로컬 배너 게시 (#3373)', () => {
   it('presented 조회 실패해도 발사는 성공 (dismiss 생략)', async () => {
     mockedPresented.mockRejectedValue(new Error('boom'));
     const result = await fireCompanionAlarm(params);
-    expect(result).toEqual({ fired: true, bannerPosted: true });
+    expect(result).toEqual({ fired: true, bannerPosted: true, alarmKit: 'foreground-skip' });
     expect(mockedDismiss).not.toHaveBeenCalled();
   });
 
   it('게시 실패: 진동/TTS는 유지하고 bannerPosted=false (원격 alert가 남아 있으니 dismiss 시도 안 함)', async () => {
     mockedSchedule.mockRejectedValue(new Error('denied'));
     const result = await fireCompanionAlarm(params);
-    expect(result).toEqual({ fired: true, bannerPosted: false });
+    expect(result).toEqual({ fired: true, bannerPosted: false, alarmKit: 'foreground-skip' });
     expect(mockedVibrate).toHaveBeenCalledWith(true);
     expect(mockedPresented).not.toHaveBeenCalled();
     expect(mockedDismiss).not.toHaveBeenCalled();

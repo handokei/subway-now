@@ -7,7 +7,7 @@
  * ADR Roadmap "Feature-based + Ports & Adapters 디렉토리 재정비" Phase 5 (#890).
  */
 import * as Notifications from 'expo-notifications';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import i18next from 'i18next';
 import { Station } from '../../../shared/types/station';
 import { LINE_COLORS, LINE_NAMES } from '../../../shared/constants/lineColors';
@@ -25,6 +25,7 @@ import {
   startAmbientLiveActivityTokenRegistration,
 } from './liveActivityPushChannel';
 import { stopVibration } from './alarmSound';
+import { stopAllAlarmKitAlarms } from '../../../shared/infra/alarmKit/alarmKit';
 import { ALARM_SOUND_FILE } from '../../../shared/constants/alarmSoundFile';
 import { createLogger } from '../../../shared/utils/logger';
 import { addDomainBreadcrumb } from '../../../shared/infra/monitoring/breadcrumb';
@@ -965,6 +966,8 @@ export async function fireLocalAlarmNotification(
 
 export async function clearAlarmNotification(): Promise<void> {
   stopVibration();
+  // #3379 — FG(사용자가 앱을 보는 중)일 때만 AlarmKit 정지: BG/잠금에서 울리는 알람을 사용자 행동 없이 끄지 않는다.
+  if (AppState.currentState === 'active') await stopAllAlarmKitAlarms();
   try {
     await Notifications.dismissNotificationAsync(ALARM_NOTIFICATION_ID);
   } catch { /* 무시 */ }

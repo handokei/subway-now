@@ -28,7 +28,7 @@ jest.mock('../stationNotification', () => ({
   iosTimeSensitiveOption: () => ({}),
 }));
 
-const base = { tripToken: 'trip-1', station: '강남', kind: 'transfer' as const, title: 't', body: 'b' };
+const base = { isForeground: true, tripToken: 'trip-1', station: '강남', kind: 'transfer' as const, title: 't', body: 'b' };
 
 async function ledgerIds(): Promise<string[]> {
   const raw = await AsyncStorage.getItem(ALARM_LOCAL_LEDGER_KEY);

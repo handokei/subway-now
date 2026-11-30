@@ -1740,6 +1740,8 @@ async function fireSleepAlarmCompanion(
   const { nextStation, nextLine, targetKind, originStation } = payload;
   const overlayFields: CompanionOverlayFields = { nextStation, nextLine, targetKind, originStation, ...(band !== undefined && { band }) };
 
+  // #3379 — AppState를 호출 전에 읽어 fireCompanionAlarm(AlarmKit FG 생략 판정)과 오버레이/로그가 같은 값을 쓴다.
+  const appState = AppState.currentState;
   const result = await fireCompanionAlarm({
     tripToken: payload.tripToken,
     station: payload.nextStation,
@@ -1748,6 +1750,7 @@ async function fireSleepAlarmCompanion(
     body,
     remaining: remainingStops,
     overlay: overlayFields,
+    isForeground: appState === 'active',
   });
 
   if (!result.fired) {
@@ -1764,7 +1767,6 @@ async function fireSleepAlarmCompanion(
   // cross-channel cancel의 대체 — 채널이 하나뿐이라 "반대 채널 cleanup"이 아니라 "companion으로
   // 이미 전달된 waypoint의 안전망 제거"가 목적). #3100 — 자기 칸 이상만 취소(3역 전 companion은 2·1역 백업을 남긴다).
   // 오버레이는 취소보다 먼저(대기 중 await가 표시를 늦추지 않도록) — FG는 즉시 표시, BG/잠금은 저장(#3377).
-  const appState = AppState.currentState;
   await showCompanionOverlay(overlayFields, appState === 'active');
   await cancelSafetyNetByStationKind(payload.nextStation, payload.targetKind, remaining);
 
@@ -1775,6 +1777,7 @@ async function fireSleepAlarmCompanion(
     remainingStops,
     appState,
     bannerPosted: result.bannerPosted,
+    alarmKit: result.alarmKit,
   });
   addDomainBreadcrumb('push', 'sleep-alarm-companion-fired', {
     nextLine: payload.nextLine,

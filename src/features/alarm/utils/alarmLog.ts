@@ -17,6 +17,7 @@ import type { AlarmEvent } from './stationAlarm';
 import type { AlarmPhaseId } from './alarmPhases';
 import type { Station } from '../../../shared/types/station';
 import type { StationWaypointKind } from '../../../shared/types/pushContract';
+import type { CompanionAlarmKitStatus } from '../../../shared/infra/alarmKit/alarmKit';
 
 // 알람 발사/억제 이벤트를 AsyncStorage ring buffer로 적재한다.
 // false alarm 인지(B2) 및 차후 임계값 측정 기반 재조정(A)·GPS+Arrival fusion(C)의
@@ -278,6 +279,12 @@ export type LaRefreshDecision =
 export type LaWriteAuthority = 'backend-active' | 'not-active' | 'unknown' | 'n/a';
 
 export type AlarmLogReason =
+  // #3379 — companion 발사 시 AlarmKit 상태(source='companion'). DebugModal + /admin/alarm-log-stats reasons로 관측.
+  | 'alarmkit-scheduled'
+  | 'alarmkit-unauthorized'
+  | 'alarmkit-unsupported'
+  | 'alarmkit-error'
+  | 'alarmkit-foreground-skip'
   // #2977 — ambient LA push token 등록 결과. detail(status 등)은 stationName 슬롯에 싣는다
   // (`accel-pattern-observed`가 pattern을 같은 슬롯에 인코딩하는 선례와 동형).
   | 'la-token-registered'
@@ -3100,6 +3107,8 @@ export function logCompanionAlarmFired(input: {
   appState?: string;
   /** #3373 — 기기 로컬 배너 게시 성공 여부. 생략 = 미기록. */
   bannerPosted?: boolean;
+  /** #3379 — AlarmKit 상태. 생략 = 미기록. */
+  alarmKit?: CompanionAlarmKitStatus;
 }): void {
   appendAlarmLog({
     ts: Date.now(),
@@ -3109,6 +3118,7 @@ export function logCompanionAlarmFired(input: {
     ...(input.remainingStops !== undefined && { remainingStops: input.remainingStops }),
     ...(input.appState !== undefined && { appState: input.appState }),
     ...(input.bannerPosted !== undefined && { bannerPosted: input.bannerPosted }),
+    ...(input.alarmKit !== undefined && { reason: `alarmkit-${input.alarmKit}` as const }),
   });
 }
 
