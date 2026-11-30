@@ -3449,9 +3449,27 @@ describe('silentPushTask', () => {
           body: '뚝섬-transfer-body',
           // #3377 — 로컬 배너 data(탭 재생용 재구성 정보).
           overlay: { nextStation: '뚝섬', nextLine: '2', targetKind: 'transfer', originStation: '성수' },
+          // #3379 — 기본 mock AppState = background → AlarmKit 시도 대상.
+          isForeground: false,
         });
         // standard 발사 경로는 호출되지 않아야 함.
         expect(mockLogSilentPushReceived).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['active', true],
+        ['background', false],
+        ['inactive', false],
+      ] as const)('#3379 AppState=%s → fireCompanionAlarm isForeground=%s', async (state, expected) => {
+        mockAppStateHolder.currentState = state;
+        await handleSilentPush(companionPayload({ pushId: 'sta-1' }));
+        expect(mockFireCompanionAlarm).toHaveBeenCalledWith(expect.objectContaining({ isForeground: expected }));
+      });
+
+      it('#3379 fireCompanionAlarm의 alarmKit 결과를 alarmLog에 전달', async () => {
+        mockFireCompanionAlarm.mockResolvedValueOnce({ fired: true, alarmKit: 'scheduled' });
+        await handleSilentPush(companionPayload({ pushId: 'sta-1' }));
+        expect(mockLogCompanionAlarmFired).toHaveBeenCalledWith(expect.objectContaining({ alarmKit: 'scheduled' }));
       });
 
       it('body 지정 시 backend 문구 그대로 전달 (device fallback 미사용)', async () => {

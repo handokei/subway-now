@@ -622,6 +622,44 @@ describe('DebugModal', () => {
     expect(screen.getByText('failed (not supported)')).toBeTruthy();
   });
 
+  // #3379 — /admin/test-sleep-alarm 에 넣을 전체 apnsToken을 사용자가 꺼낼 수 있어야 한다(표시는 끝 8자, 덤프는 redact 유지).
+  describe('apnsToken 행 탭 → 전체 토큰 Share (#3379)', () => {
+    const silentWith = (apnsToken: string | null) => ({
+      apnsToken,
+      activeTripToken: null,
+      apnsEnv: 'production',
+      apnsEnvStamped: null,
+      permissionStatus: null,
+      taskRegistrationState: 'registered',
+      taskRegistrationError: null,
+      lastReceivedAt: null,
+      lastFiredAt: null,
+      lastSkippedAt: null,
+      hasRoute: false,
+      destinationId: null,
+      lastNotifiedStationId: null,
+    });
+
+    it('토큰이 있으면 탭 시 Share.share({ message: 전체 토큰 })', () => {
+      const shareSpy = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
+      mockUseSilentPushDiagnostics.mockReturnValue(silentWith('0123456789abcdef0123456789abcdef'));
+      renderWithTheme(<DebugModal onClose={jest.fn()} />);
+      fireEvent.press(screen.getByTestId('debug-apns-token-row'));
+      expect(shareSpy).toHaveBeenCalledTimes(1);
+      expect(shareSpy).toHaveBeenCalledWith({ message: '0123456789abcdef0123456789abcdef' });
+      shareSpy.mockRestore();
+    });
+
+    it('토큰이 null이면 탭해도 Share 호출 없음', () => {
+      const shareSpy = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
+      mockUseSilentPushDiagnostics.mockReturnValue(silentWith(null));
+      renderWithTheme(<DebugModal onClose={jest.fn()} />);
+      fireEvent.press(screen.getByTestId('debug-apns-token-row'));
+      expect(shareSpy).not.toHaveBeenCalled();
+      shareSpy.mockRestore();
+    });
+  });
+
   it('Silent Push 섹션: LPM off면 lowPower row가 off로 노출된다 (#1308)', () => {
     mockUseLowPowerMode.mockReturnValue(false);
     renderWithTheme(<DebugModal onClose={jest.fn()} />);

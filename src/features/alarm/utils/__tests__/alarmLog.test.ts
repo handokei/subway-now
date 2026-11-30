@@ -3427,6 +3427,25 @@ describe('alarmLog', () => {
       expect(saved[0].stationName).toBe('2·뚝섬');
     });
 
+    it.each(['scheduled', 'unauthorized', 'unsupported', 'error', 'foreground-skip'] as const)(
+      '#3379: logCompanionAlarmFired alarmKit=%s → reason=alarmkit-%s',
+      async (status) => {
+        (AsyncStorage.getItem as jest.Mock).mockResolvedValueOnce(null);
+        logCompanionAlarmFired({ originStation: '성수', nextStation: '뚝섬', nextLine: '2', alarmKit: status });
+        await flushAlarmLog();
+        const saved = JSON.parse((AsyncStorage.setItem as jest.Mock).mock.calls[0][1]);
+        expect(saved[0].reason).toBe(`alarmkit-${status}`);
+      },
+    );
+
+    it('#3379: alarmKit 생략 시 reason 미기록(기존 항목 형태 불변)', async () => {
+      (AsyncStorage.getItem as jest.Mock).mockResolvedValueOnce(null);
+      logCompanionAlarmFired({ originStation: '성수', nextStation: '뚝섬', nextLine: '2' });
+      await flushAlarmLog();
+      const saved = JSON.parse((AsyncStorage.setItem as jest.Mock).mock.calls[0][1]);
+      expect(saved[0]).not.toHaveProperty('reason');
+    });
+
     it('#3100 (O5): logCompanionAlarmFired가 칸(remainingStops)과 수신 시점 appState를 함께 적재한다', async () => {
       (AsyncStorage.getItem as jest.Mock).mockResolvedValueOnce(null);
       logCompanionAlarmFired({

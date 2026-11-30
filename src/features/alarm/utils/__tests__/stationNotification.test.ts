@@ -1,5 +1,5 @@
 import * as Notifications from 'expo-notifications';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import i18next from 'i18next';
 import {
   setupNotificationHandler,
@@ -33,6 +33,11 @@ jest.mock('../../../../shared/utils/logger', () => ({
     error: jest.fn(),
   }),
 }));
+
+jest.mock('../../../../shared/infra/alarmKit/alarmKit', () => ({
+  stopAllAlarmKitAlarms: jest.fn().mockResolvedValue(undefined),
+}));
+import { stopAllAlarmKitAlarms } from '../../../../shared/infra/alarmKit/alarmKit';
 
 const mockVibrateAlarm = jest.fn();
 const mockStopVibration = jest.fn();
@@ -1636,6 +1641,33 @@ describe('stationNotification', () => {
     it('dismiss 실패해도 에러를 던지지 않는다', async () => {
       (Notifications.dismissNotificationAsync as jest.Mock).mockRejectedValueOnce(new Error('없음'));
       await expect(clearAlarmNotification()).resolves.toBeUndefined();
+    });
+
+    // #3379 — dismiss SSoT: FG(active)일 때만 AlarmKit 정지. BG/잠금에서 울리는 알람을 사용자 행동 없이 끄지 않는다.
+    describe('#3379 AlarmKit 정지', () => {
+      const original = AppState.currentState;
+      const setAppState = (state: string) =>
+        Object.defineProperty(AppState, 'currentState', { value: state, configurable: true, writable: true });
+      afterEach(() => setAppState(original));
+
+      it('active → stopAllAlarmKitAlarms 1회 (+ 기존 stopVibration·dismiss 유지)', async () => {
+        setAppState('active');
+        (stopAllAlarmKitAlarms as jest.Mock).mockClear();
+        await clearAlarmNotification();
+        expect(stopAllAlarmKitAlarms).toHaveBeenCalledTimes(1);
+        expect(mockStopVibration).toHaveBeenCalled();
+        expect(Notifications.dismissNotificationAsync).toHaveBeenCalledWith('station-alarm');
+      });
+
+      it.each(['background', 'inactive'])('%s → stopAllAlarmKitAlarms 0회 (기존 stopVibration·dismiss 유지)', async (state) => {
+        setAppState(state);
+        (stopAllAlarmKitAlarms as jest.Mock).mockClear();
+        mockStopVibration.mockClear();
+        await clearAlarmNotification();
+        expect(stopAllAlarmKitAlarms).not.toHaveBeenCalled();
+        expect(mockStopVibration).toHaveBeenCalled();
+        expect(Notifications.dismissNotificationAsync).toHaveBeenCalledWith('station-alarm');
+      });
     });
   });
 
