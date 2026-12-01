@@ -102,7 +102,8 @@ import {
   runProgressOp,
   seedCells,
 } from './tripDoCells';
-import type { SendClaim } from './apnsHost';
+import { pickApnsHost, type SendClaim } from './apnsHost';
+import { sendSleepAlarmCompanionPush } from './apns';
 import { persistProgressStamps } from './cronProgressCell';
 import type { StampChange } from './cronLockCell';
 import { applyLaCell } from './laCellOps';
@@ -945,6 +946,52 @@ app.post('/admin/kill-switch', async (c) => {
   }
   await setKillSwitch(kv, key, raw);
   return c.json({ key, value: raw });
+});
+
+/**
+ * #3379 PR-2 — 취침 알람 companion silent push 단발 테스트 발송(AlarmKit 실측용).
+ *
+ * companion(`kind: 'sleep-alarm-companion'`)만 1회 보낸다 — 원격 alert 는 보내지 않는다(AlarmKit 단독 효과 관측).
+ * tripToken 은 호출마다 `admin-test-<uuid>` 로 새로 만들어 기기 ledger dedup 을 피한다.
+ *
+ * Auth: `Authorization: Bearer <ADMIN_TOKEN>` — `/admin/kill-switch` 와 동일.
+ * Body: `{ deviceToken: string, apnsEnv?: 'sandbox' | 'production' }` — apnsEnv 미지정 시 `pickApnsHost` 기본(sandbox).
+ * Response 200: APNs 결과(`{ ok, status, reason? }`) / 400: invalid_device_token | invalid_apns_env / 401·503: 인증 정책 동일.
+ */
+app.post('/admin/test-sleep-alarm', async (c) => {
+  const authError = checkAdminAuth(c.req.header('authorization'), c.env.ADMIN_TOKEN);
+  if (authError) return c.json({ error: authError.code }, authError.status);
+  let body: { deviceToken?: unknown; apnsEnv?: unknown } | null;
+  try {
+    body = await c.req.json();
+  } catch {
+    body = null;
+  }
+  const { deviceToken, apnsEnv } = body ?? {};
+  if (typeof deviceToken !== 'string' || deviceToken === '') {
+    return c.json({ error: 'invalid_device_token' }, 400);
+  }
+  if (apnsEnv !== undefined && apnsEnv !== 'sandbox' && apnsEnv !== 'production') {
+    return c.json({ error: 'invalid_apns_env' }, 400);
+  }
+  const result = await sendSleepAlarmCompanionPush({
+    deviceToken,
+    pushId: crypto.randomUUID(),
+    originStation: '테스트출발',
+    targetKind: 'destination',
+    nextLine: '2',
+    nextStation: '테스트역',
+    tripToken: `admin-test-${crypto.randomUUID()}`,
+    sentAt: Date.now(),
+    config: {
+      keyId: c.env.APNS_KEY_ID,
+      teamId: c.env.APNS_TEAM_ID,
+      privateKeyPem: c.env.APNS_PRIVATE_KEY,
+      bundleId: c.env.APNS_BUNDLE_ID,
+    },
+    host: pickApnsHost(apnsEnv, { production: c.env.APNS_HOST, sandbox: c.env.APNS_HOST_SANDBOX }),
+  });
+  return c.json(result);
 });
 
 interface AdminAuthError {
