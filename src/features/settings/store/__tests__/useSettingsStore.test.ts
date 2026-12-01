@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSettingsStore } from '../useSettingsStore';
+import { requestAlarmKitAuthorization } from '../../../../shared/infra/alarmKit/alarmKit';
 import {
   getSentryOptIn,
   setSentryOptIn,
@@ -8,6 +9,10 @@ import {
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );
+
+jest.mock('../../../../shared/infra/alarmKit/alarmKit', () => ({
+  requestAlarmKitAuthorization: jest.fn().mockResolvedValue('authorized'),
+}));
 
 jest.mock('../../../../shared/infra/monitoring/sentryInit', () => ({
   getSentryOptIn: jest.fn().mockResolvedValue(false),
@@ -47,6 +52,23 @@ describe('useSettingsStore', () => {
       'subway-now:sleep-mode',
       JSON.stringify(true),
     );
+  });
+
+  // #3379 — 취침 ON 시점에 AlarmKit 권한 프롬프트(FG에서만 뜬다). OFF는 호출 금지.
+  it('#3379 setSleepMode(true) → AlarmKit requestAuthorization 1회', async () => {
+    await useSettingsStore.getState().setSleepMode(true);
+    expect(requestAlarmKitAuthorization).toHaveBeenCalledTimes(1);
+  });
+
+  it('#3379 setSleepMode(false) → AlarmKit requestAuthorization 0회', async () => {
+    await useSettingsStore.getState().setSleepMode(false);
+    expect(requestAlarmKitAuthorization).not.toHaveBeenCalled();
+  });
+
+  it('#3379 requestAuthorization이 reject해도 setSleepMode는 영향받지 않는다', async () => {
+    (requestAlarmKitAuthorization as jest.Mock).mockRejectedValueOnce(new Error('x'));
+    await expect(useSettingsStore.getState().setSleepMode(true)).resolves.toBeUndefined();
+    expect(useSettingsStore.getState().sleepMode).toBe(true);
   });
 
   it('loadSleepMode: AsyncStorage에서 데이터를 복원한다', async () => {

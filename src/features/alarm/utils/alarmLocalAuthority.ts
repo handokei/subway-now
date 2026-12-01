@@ -31,6 +31,11 @@ import { ALARM_NOTIFICATION_ID, ALARM_CHANNEL_ID, iosTimeSensitiveOption } from 
 import { SLEEP_ALARM_MIN_STOPS_BEFORE } from '../../../shared/constants/sleepAlarm';
 import { sleepAlarmSuffix } from '../../../shared/utils/sleepAlarmCells';
 import type { CompanionOverlayFields } from './pendingSleepAlarmOverlay';
+import {
+  scheduleAlarmKitNow,
+  stopAllAlarmKitAlarms,
+  type CompanionAlarmKitStatus,
+} from '../../../shared/infra/alarmKit/alarmKit';
 
 const logger = createLogger('AlarmLocalAuthority');
 
@@ -148,6 +153,11 @@ export interface FireCompanionAlarmParams {
   remaining?: number;
   /** #3377 — 로컬 배너 `content.data`로 실을 오버레이 재구성 정보(저장 이벤트가 없을 때 탭으로 알람 화면을 재생). */
   overlay?: CompanionOverlayFields;
+  /**
+   * #3379 — 수신 시점 AppState가 active인가. FG면 AlarmKit 호출 0회(기존 오버레이+소리가 이미 있다).
+   * BG/잠금이면 AlarmKit 즉시 등록을 시도한다.
+   */
+  isForeground: boolean;
 }
 
 export type FireCompanionAlarmSkipReason = 'not-sleep-mode' | 'dedup';
@@ -157,22 +167,29 @@ export interface FireCompanionAlarmResult {
   reason?: FireCompanionAlarmSkipReason;
   /** #3373 — fired일 때만: 로컬 배너 게시 성공 여부(관측 — alarmLog/ack). */
   bannerPosted?: boolean;
+  /** #3379 — fired일 때만: AlarmKit 상태(관측 — alarmLog reason `alarmkit-<status>`). */
+  alarmKit?: CompanionAlarmKitStatus;
 }
 
 /**
  * #3373 — 취침 알람 로컬 배너를 즉시 게시한다. identifier=`ALARM_NOTIFICATION_ID`라 FG 핸들러가 `isAlarm`으로 판정해 소리를 재생하고
  * 이전 로컬 알람을 교체한다(동시 1건). 게시 직후, 서버가 같은 `sleepAlarmContent`로 보낸 원격 alert(title·body 동일)가 이미 표시돼 있으면
  * 중복을 dismiss한다. 원격이 아직 도착 전이면 2건 표시 가능 — 허용(miss보다 중복이 낫다, ADR-010). 게시 실패는 삼키고 false를 돌려준다
- * (진동/TTS와 원격 alert가 남아 있다).
+ * (진동/TTS와 원격 alert가 남아 있다). #3379 — AlarmKit이 울리는 경우 `withSound=false`: 배너는 유지(탭→오버레이 재생 #3378)하되 소리는 AlarmKit이 낸다.
  */
-async function postCompanionBanner(title: string, body: string, overlay?: CompanionOverlayFields): Promise<boolean> {
+async function postCompanionBanner(
+  title: string,
+  body: string,
+  overlay: CompanionOverlayFields | undefined,
+  withSound: boolean,
+): Promise<boolean> {
   try {
     await Notifications.scheduleNotificationAsync({
       identifier: ALARM_NOTIFICATION_ID,
       content: {
         title,
         body,
-        sound: ALARM_SOUND_FILE,
+        ...(withSound && { sound: ALARM_SOUND_FILE }),
         ...(overlay && { data: { ...overlay } }),
         ...(Platform.OS === 'android' && {
           channelId: ALARM_CHANNEL_ID,
@@ -200,6 +217,16 @@ async function postCompanionBanner(title: string, body: string, overlay?: Compan
 }
 
 /**
+ * #3379 — BG/잠금이면 앞 칸 AlarmKit 알람을 끄고(동시 최대 1개) 지금+1초 알람을 등록한다. FG는 호출 0회.
+ * 칸마다 ledger가 따로 통과하므로 stop→schedule이 칸마다 1쌍 일어난다.
+ */
+async function tryAlarmKit(title: string, isForeground: boolean): Promise<CompanionAlarmKitStatus> {
+  if (isForeground) return 'foreground-skip';
+  await stopAllAlarmKitAlarms();
+  return scheduleAlarmKitNow(title);
+}
+
+/**
  * companion silent push(kind `sleep-alarm-companion`) 수신 시 호출되는 단일 진입점.
  *
  * 절차:
@@ -207,6 +234,7 @@ async function postCompanionBanner(title: string, body: string, overlay?: Compan
  *   2. ledger dedup — 이미 발사된 id면 skip (backend retry 등으로 인한 중복 방지).
  *   3. ledger 등록 → vibrateAlarm(repeat, 항상) + speakAlarm(사용자 allowSpeaker 설정 반영) +
  *      로컬 배너+소리 게시(#3373, `postCompanionBanner`).
+ *      #3379 — BG/잠금에서 AlarmKit 등록이 성공('scheduled')하면 진동·TTS·배너 소리는 생략(AlarmKit이 울린다).
  *
  * speakAlarm은 `sleepMode: false`로 호출한다 — tts.ts의 게이트 의미가 "실제 기기 취침 여부"가
  * 아니라 "이 경로가 TTS를 원하는가"이기 때문(sendAlarmNotification 관례: sleepMode=true일 때
@@ -229,12 +257,16 @@ export async function fireCompanionAlarm(
   }
 
   await markFiredLocally(id);
-  const allowSpeaker = await readAllowSpeaker();
-  vibrateAlarm(true);
-  speakAlarm(params.body, { sleepMode: false, allowSpeaker });
-  const bannerPosted = await postCompanionBanner(params.title, params.body, params.overlay);
-  logger.info(`companion alarm fired: id=${id} bannerPosted=${bannerPosted}`);
-  return { fired: true, bannerPosted };
+  const alarmKit = await tryAlarmKit(params.title, params.isForeground);
+  const alarmKitRinging = alarmKit === 'scheduled';
+  if (!alarmKitRinging) {
+    const allowSpeaker = await readAllowSpeaker();
+    vibrateAlarm(true);
+    speakAlarm(params.body, { sleepMode: false, allowSpeaker });
+  }
+  const bannerPosted = await postCompanionBanner(params.title, params.body, params.overlay, !alarmKitRinging);
+  logger.info(`companion alarm fired: id=${id} bannerPosted=${bannerPosted} alarmKit=${alarmKit}`);
+  return { fired: true, bannerPosted, alarmKit };
 }
 
 /** 테스트 전용 — ledger를 비운다. production 코드에서는 호출하지 않는다. */

@@ -117,6 +117,7 @@
     "i18next": "~26.1.0",
     "icloud-kv": "file:./modules/icloud-kv",
     "live-activity": "file:./modules/live-activity",
+    "alarm-kit": "file:./modules/alarm-kit",
     "motion-activity": "file:./modules/motion-activity",
     "react": "19.1.0",
     "react-dom": "19.1.0",

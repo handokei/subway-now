@@ -2530,6 +2530,12 @@ function DebugModalInner({
   const stationName = result?.station.name ?? null;
   const { arrival, isMock } = useArrivalInfo(stationName);
   const silentPush = useSilentPushDiagnostics();
+  // #3379 — 표시는 끝 8자·덤프는 redact라 전체 토큰을 볼 길이 없다. 행 탭 → 시트로 /admin/test-sleep-alarm용 전체 토큰 공유.
+  const { apnsToken: fullApnsToken } = silentPush;
+  const shareFullApnsToken = useCallback(() => {
+    if (!fullApnsToken) return;
+    Share.share({ message: fullApnsToken }).catch((e) => shareLog.warn('apnsToken 공유 실패:', e));
+  }, [fullApnsToken]);
   // #1215 (D9) — 기압계 subsurface. useBarometer는 shared/hooks이라 의존 위배 없음.
   // useFusedNearestStation 내부 useBarometer와 별개 listener — DebugModal 관찰자 효과 허용 범위.
   // #1398 — `stop=undefined` 원인(unavailableReason)과 readingCount도 dump에 노출.
@@ -3203,8 +3209,14 @@ function DebugModalInner({
 
           <Section title="Silent Push" colors={colors}>
             {silentPushDiagRows(silentPush, logs, lowPowerMode).map(
-              ({ uiLabel, value }) => (
-                <KeyValue key={uiLabel} label={uiLabel} value={value} colors={colors} />
+              ({ uiLabel, dumpKey, value }) => (
+                <KeyValue
+                  key={uiLabel}
+                  label={uiLabel}
+                  value={value}
+                  colors={colors}
+                  {...(dumpKey === 'apnsToken' && { testID: 'debug-apns-token-row', onPress: shareFullApnsToken })}
+                />
               ),
             )}
           </Section>
@@ -4035,14 +4047,17 @@ function KeyValue({
   value,
   colors,
   testID,
+  onPress,
 }: {
   label: string;
   value: string;
   colors: ReturnType<typeof useTheme>['colors'];
   /** #1447 — 특정 row를 테스트에서 식별할 때 optional testID. 미전달 시 무영향. */
   testID?: string;
+  /** #3379 — 행 탭 동작(예: 전체 apnsToken 공유). 미전달 시 기존 표시 전용. */
+  onPress?: () => void;
 }) {
-  return (
+  const row = (
     <View style={styles.kvRow}>
       <Text style={[typography.mono, { color: colors.subtle, width: 80 }]}>{label}</Text>
       <Text
@@ -4053,6 +4068,12 @@ function KeyValue({
         {value}
       </Text>
     </View>
+  );
+  if (!onPress) return row;
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button">
+      {row}
+    </Pressable>
   );
 }
 
